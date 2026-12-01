@@ -19,3 +19,6 @@ operations continue at capacity with their replay history.
 `runtime_state` exercises the shared clone paths for AES-ICM and GCM,
 RTP and SRTCP. It checks forged input at capacity, authenticated refusal,
 the snapshot bound, existing stream progress and replay rejection.
+
+Regression evidence for 2836412 on macOS arm64: all 12 CTest cases passed,
+including `runtime_state` and `runtime_dtls_lifetime`.
