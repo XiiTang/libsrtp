@@ -622,6 +622,28 @@ static srtp_err_status_t srtp_stream_clone(
     return srtp_err_status_ok;
 }
 
+/* The packet paths reach this only for a new wildcard SSRC. Inbound paths
+ * get here after authenticating the packet with the provisional stream. */
+static srtp_err_status_t srtp_clone_packet_stream(srtp_t session, uint32_t ssrc,
+                                                 srtp_stream_t *stream)
+{
+    srtp_err_status_t status;
+    if (session->runtime_stream_limit) {
+        if (session->runtime_streams >= session->runtime_stream_limit)
+            return srtp_err_status_runtime_stream_limit;
+        if (session->runtime_streams >= session->runtime_snapshot_stream_limit)
+            return srtp_err_status_runtime_snapshot_limit;
+    }
+    status = srtp_stream_clone(session->stream_template, ssrc, stream);
+    if (status)
+        return status;
+    status = srtp_insert_or_dealloc_stream(session->stream_list, *stream,
+                                           session->stream_template);
+    if (!status && session->runtime_stream_limit)
+        session->runtime_streams++;
+    return status;
+}
+
 /* Private state importer: clone into a new, unpublished context only. */
 srtp_err_status_t srtp_runtime_clone_stream(srtp_t session, uint32_t ssrc,
                                            srtp_stream_t *stream)
@@ -2171,15 +2193,7 @@ static srtp_err_status_t srtp_unprotect_aead(srtp_ctx_t *ctx,
          * stream, and some implementations will want to not return
          * failure here
          */
-        status =
-            srtp_stream_clone(ctx->stream_template, hdr->ssrc, &new_stream);
-        if (status) {
-            return status;
-        }
-
-        /* add new stream to the list */
-        status = srtp_insert_or_dealloc_stream(ctx->stream_list, new_stream,
-                                               ctx->stream_template);
+        status = srtp_clone_packet_stream(ctx, hdr->ssrc, &new_stream);
         if (status) {
             return status;
         }
@@ -2264,14 +2278,7 @@ srtp_err_status_t srtp_protect_mki(srtp_ctx_t *ctx,
             srtp_stream_ctx_t *new_stream;
 
             /* allocate and initialize a new stream */
-            status =
-                srtp_stream_clone(ctx->stream_template, hdr->ssrc, &new_stream);
-            if (status)
-                return status;
-
-            /* add new stream to the list */
-            status = srtp_insert_or_dealloc_stream(ctx->stream_list, new_stream,
-                                                   ctx->stream_template);
+            status = srtp_clone_packet_stream(ctx, hdr->ssrc, &new_stream);
             if (status) {
                 return status;
             }
@@ -2862,15 +2869,7 @@ srtp_err_status_t srtp_unprotect_mki(srtp_ctx_t *ctx,
          * stream, and some implementations will want to not return
          * failure here
          */
-        status =
-            srtp_stream_clone(ctx->stream_template, hdr->ssrc, &new_stream);
-        if (status) {
-            return status;
-        }
-
-        /* add new stream to the list */
-        status = srtp_insert_or_dealloc_stream(ctx->stream_list, new_stream,
-                                               ctx->stream_template);
+        status = srtp_clone_packet_stream(ctx, hdr->ssrc, &new_stream);
         if (status) {
             return status;
         }
@@ -3066,6 +3065,9 @@ srtp_err_status_t srtp_create(srtp_t *session, /* handle for session     */
     ctx->stream_template = NULL;
     ctx->stream_list = NULL;
     ctx->user_data = NULL;
+    ctx->runtime_streams = 0;
+    ctx->runtime_stream_limit = 0;
+    ctx->runtime_snapshot_stream_limit = 0;
 
     /* allocate stream list */
     stat = srtp_stream_list_alloc(&ctx->stream_list);
@@ -4028,15 +4030,7 @@ static srtp_err_status_t srtp_unprotect_rtcp_aead(
          * stream, and some implementations will want to not return
          * failure here
          */
-        status =
-            srtp_stream_clone(ctx->stream_template, hdr->ssrc, &new_stream);
-        if (status) {
-            return status;
-        }
-
-        /* add new stream to the list */
-        status = srtp_insert_or_dealloc_stream(ctx->stream_list, new_stream,
-                                               ctx->stream_template);
+        status = srtp_clone_packet_stream(ctx, hdr->ssrc, &new_stream);
         if (status) {
             return status;
         }
@@ -4096,14 +4090,7 @@ srtp_err_status_t srtp_protect_rtcp_mki(srtp_t ctx,
             srtp_stream_ctx_t *new_stream;
 
             /* allocate and initialize a new stream */
-            status =
-                srtp_stream_clone(ctx->stream_template, hdr->ssrc, &new_stream);
-            if (status)
-                return status;
-
-            /* add new stream to the list */
-            status = srtp_insert_or_dealloc_stream(ctx->stream_list, new_stream,
-                                                   ctx->stream_template);
+            status = srtp_clone_packet_stream(ctx, hdr->ssrc, &new_stream);
             if (status) {
                 return status;
             }
@@ -4542,14 +4529,7 @@ srtp_err_status_t srtp_unprotect_rtcp_mki(srtp_t ctx,
          * stream, and some implementations will want to not return
          * failure here
          */
-        status =
-            srtp_stream_clone(ctx->stream_template, hdr->ssrc, &new_stream);
-        if (status)
-            return status;
-
-        /* add new stream to the list */
-        status = srtp_insert_or_dealloc_stream(ctx->stream_list, new_stream,
-                                               ctx->stream_template);
+        status = srtp_clone_packet_stream(ctx, hdr->ssrc, &new_stream);
         if (status) {
             return status;
         }

@@ -211,8 +211,10 @@ typedef enum {
                                         /**< invalid                         */
     srtp_err_status_pkt_idx_old = 26,   /**< packet index is too old to      */
                                         /**< consider                        */
-    srtp_err_status_pkt_idx_adv = 27    /**< packet index advanced, reset    */
+    srtp_err_status_pkt_idx_adv = 27,   /**< packet index advanced, reset    */
                                         /**< needed                          */
+    srtp_err_status_runtime_stream_limit = 28,
+    srtp_err_status_runtime_snapshot_limit = 29
 } srtp_err_status_t;
 
 typedef struct srtp_ctx_t_ srtp_ctx_t;

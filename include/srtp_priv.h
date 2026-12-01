@@ -162,6 +162,10 @@ typedef struct srtp_ctx_t_ {
     struct srtp_stream_ctx_t_ *stream_template; /* act as template for other  */
                                                 /* streams                    */
     void *user_data;                            /* user custom data           */
+    /* Only the private runtime sets these limits and owns the stream count. */
+    size_t runtime_streams;
+    size_t runtime_stream_limit;
+    size_t runtime_snapshot_stream_limit;
 } srtp_ctx_t_;
 
 /*

@@ -260,6 +260,55 @@ static void duplex(void) {
         srtp_runtime_free(b);
     }
 }
+static void stream_limit(uint32_t profile, int rtcp, int snapshot) {
+    srtp_runtime_options txo = options(profile, 1), rxo = options(profile, 2);
+    srtp_runtime_context *tx, *rx, *extra;
+    uint8_t data[128], good[128];
+    size_t n, saved, before, after;
+    uint32_t count = 4096;
+    srtp_err_status_t limit = srtp_err_status_runtime_stream_limit;
+    if (snapshot) {
+        rxo.replay_window = 32736;
+        count = (16 * 1024 * 1024 - 76 - 4 * 3) / (40 + rxo.replay_window / 8);
+        limit = srtp_err_status_runtime_snapshot_limit;
+    }
+    OK(srtp_runtime_create(&txo, &tx));
+    OK(srtp_runtime_create(&rxo, &rx));
+    OK(srtp_runtime_create(&txo, &extra));
+    for (uint32_t ssrc = 1; ssrc <= count; ssrc++) {
+        n = packet(data, rtcp, ssrc, 1);
+        OK(srtp_runtime_packet(tx, 1, rtcp, data, sizeof(data), &n));
+        OK(srtp_runtime_packet(rx, 0, rtcp, data, sizeof(data), &n));
+    }
+    if (!snapshot) {
+        n = packet(data, rtcp, count + 1, 1);
+        assert(srtp_runtime_packet(tx, 1, rtcp, data, sizeof(data), &n) ==
+               srtp_err_status_runtime_stream_limit);
+    }
+    OK(srtp_runtime_export(rx, NULL, &before));
+    n = packet(data, rtcp, count + 1, 1);
+    OK(srtp_runtime_packet(extra, 1, rtcp, data, sizeof(data), &n));
+    saved = n;
+    memcpy(good, data, n);
+    data[n - 1] ^= 1;
+    assert(srtp_runtime_packet(rx, 0, rtcp, data, sizeof(data), &n) ==
+           srtp_err_status_auth_fail);
+    n = saved;
+    memcpy(data, good, n);
+    assert(srtp_runtime_packet(rx, 0, rtcp, data, sizeof(data), &n) == limit);
+    OK(srtp_runtime_export(rx, NULL, &after));
+    assert(before == after);
+    n = packet(data, rtcp, 1, 2);
+    OK(srtp_runtime_packet(tx, 1, rtcp, data, sizeof(data), &n));
+    saved = n;
+    memcpy(good, data, n);
+    OK(srtp_runtime_packet(rx, 0, rtcp, data, sizeof(data), &n));
+    assert(srtp_runtime_packet(rx, 0, rtcp, good, sizeof(good), &saved) ==
+           srtp_err_status_replay_fail);
+    srtp_runtime_free(extra);
+    srtp_runtime_free(rx);
+    srtp_runtime_free(tx);
+}
 int main(void) {
     size_t i;
     for (i = 0; i < sizeof(key); i++)
@@ -270,6 +319,11 @@ int main(void) {
     exercise(3);
     malformed();
     duplex();
+    stream_limit(1, 0, 0);
+    stream_limit(1, 1, 0);
+    stream_limit(2, 0, 0);
+    stream_limit(2, 1, 0);
+    stream_limit(3, 0, 1);
     OK(srtp_shutdown());
     puts("SRTP state: all profiles, rollover, multi-SSRC, RTP/SRTCP replay, "
          "malformed state, key exhaustion passed");

@@ -13,6 +13,8 @@
 #include <openssl/sha.h>
 
 #define HEADER_SIZE 76
+#define SNAPSHOT_MAX_BYTES (16u * 1024u * 1024u)
+#define MAX_STREAMS 4096u
 #define MAX_INDEX UINT64_C(0xffffffffffff)
 struct srtp_runtime_context {
     srtp_t session;
@@ -21,6 +23,12 @@ struct srtp_runtime_context {
     int dtls;
     uint64_t dtls_used[2];
 };
+static size_t snapshot_header_size(const srtp_runtime_context *c) {
+    return HEADER_SIZE + 4 * c->extension_count;
+}
+static size_t snapshot_record_size(const srtp_runtime_context *c) {
+    return 40 + c->window / 8;
+}
 static void put32(uint8_t **p, uint32_t v) {
     (*p)[0] = v >> 24;
     (*p)[1] = v >> 16;
@@ -103,6 +111,9 @@ srtp_err_status_t srtp_runtime_create(const srtp_runtime_options *o,
     c->direction = o->direction;
     c->window = o->replay_window;
     c->extension_count = (uint32_t)o->encrypted_extension_count;
+    c->session->runtime_stream_limit = MAX_STREAMS;
+    c->session->runtime_snapshot_stream_limit =
+        (SNAPSHOT_MAX_BYTES - snapshot_header_size(c)) / snapshot_record_size(c);
     *out = c;
     return srtp_err_status_ok;
 }
@@ -112,7 +123,10 @@ srtp_err_status_t srtp_runtime_create_dtls(const srtp_runtime_options *options,
     *out = NULL;
     if (!options || options->direction == 3) return srtp_err_status_bad_param;
     srtp_err_status_t status = srtp_runtime_create(options, out);
-    if (!status) (*out)->dtls = 1;
+    if (!status) {
+        (*out)->dtls = 1;
+        (*out)->session->runtime_snapshot_stream_limit = SIZE_MAX;
+    }
     return status;
 }
 void srtp_runtime_free(srtp_runtime_context *c) {
@@ -154,8 +168,8 @@ srtp_err_status_t srtp_runtime_export(srtp_runtime_context *c, uint8_t *output,
         return srtp_err_status_bad_param;
     t = c->session->stream_template;
     srtp_stream_list_for_each(c->session->stream_list, count_stream, &a);
-    record = 40 + c->window / 8;
-    needed = HEADER_SIZE + 4 * c->extension_count;
+    record = snapshot_record_size(c);
+    needed = snapshot_header_size(c);
     if (a.count > (SIZE_MAX - needed) / record ||
         a.count > SIZE_MAX / sizeof(srtp_stream_t))
         return srtp_err_status_alloc_fail;
@@ -218,7 +232,8 @@ srtp_err_status_t srtp_runtime_restore(const srtp_runtime_options *o,
     if (!out)
         return srtp_err_status_bad_param;
     *out = NULL;
-    if (!blob || length < HEADER_SIZE || memcmp(blob, "IMSRTP01", 8))
+    if (!blob || length < HEADER_SIZE || length > SNAPSHOT_MAX_BYTES ||
+        memcmp(blob, "IMSRTP01", 8))
         return srtp_err_status_bad_param;
     status = srtp_runtime_create(o, &c);
     if (status)
@@ -240,8 +255,8 @@ srtp_err_status_t srtp_runtime_restore(const srtp_runtime_options *o,
          (!remaining || remaining >= 0x10000)) ||
         (state == srtp_key_state_expired && remaining != 0))
         goto invalid;
-    record = 40 + c->window / 8;
-    expected = HEADER_SIZE + 4 * c->extension_count;
+    record = snapshot_record_size(c);
+    expected = snapshot_header_size(c);
     if (count > (SIZE_MAX - expected) / record ||
         length != expected + count * record)
         goto invalid;
@@ -288,6 +303,7 @@ srtp_err_status_t srtp_runtime_restore(const srtp_runtime_options *o,
                  (uint64_t)s->rtcp_rdb.window_start + j > 0x7fffffff))
                 goto invalid;
     }
+    c->session->runtime_streams = count;
     *out = c;
     return srtp_err_status_ok;
 invalid:
