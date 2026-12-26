@@ -332,7 +332,7 @@ srtp_err_status_t srtp_runtime_packet(srtp_runtime_context *c, int sending,
     srtp_stream_t stream = srtp_stream_list_get(c->session->stream_list, ssrc);
     if (stream &&
         stream->direction != (sending ? dir_srtp_sender : dir_srtp_receiver))
-        return srtp_err_status_bad_param;
+        return sending ? srtp_err_status_bad_param : srtp_err_status_cant_check;
     n = (int)*length;
     if (sending) {
         status =

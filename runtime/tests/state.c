@@ -253,9 +253,17 @@ static void duplex(void) {
         n = packet(packet_bytes, 0, 8, 20);
         assert(srtp_runtime_packet(a, 1, 0, packet_bytes, sizeof(packet_bytes),
                                    &n) == srtp_err_status_bad_param);
-        n = packet(packet_bytes, 0, 7, 20);
-        assert(srtp_runtime_packet(a, 0, 0, packet_bytes, sizeof(packet_bytes),
-                                   &n) == srtp_err_status_bad_param);
+        for (int rtcp = 0; rtcp <= 1; rtcp++) {
+            n = packet(packet_bytes, rtcp, 7, 20);
+            assert(srtp_runtime_packet(a, 0, rtcp, packet_bytes,
+                                       sizeof(packet_bytes), &n) ==
+                   srtp_err_status_cant_check);
+            n = packet(packet_bytes, rtcp, 8, 20);
+            OK(srtp_runtime_packet(b, 1, rtcp, packet_bytes,
+                                   sizeof(packet_bytes), &n));
+            OK(srtp_runtime_packet(a, 0, rtcp, packet_bytes,
+                                   sizeof(packet_bytes), &n));
+        }
         srtp_runtime_free(a);
         srtp_runtime_free(b);
     }

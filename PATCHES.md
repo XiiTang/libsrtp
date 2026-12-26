@@ -22,3 +22,14 @@ the snapshot bound, existing stream progress and replay rejection.
 
 Regression evidence for 2836412 on macOS arm64: all 12 CTest cases passed,
 including `runtime_state` and `runtime_dtls_lifetime`.
+
+## Distinguish an inbound direction conflict
+
+Upstream has no private bidirectional runtime owner. Its SRTCP receiver
+returns `cant_check` when packet policy prevents validation. Use the same
+result when the private owner cannot validate inbound RTP or SRTCP under a
+local sender SSRC. Boundless `Session::prepare_inbound` can then discard
+that packet without masking invalid arguments or ending the receiver.
+Outbound conflicts still fail with `bad_param`. Neither refusal changes
+stream direction. The `runtime_state` duplex test checks both directions
+after restore and subsequent input under all three profiles.
